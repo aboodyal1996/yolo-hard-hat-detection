@@ -1,0 +1,77 @@
+{
+  "config": {
+    "model": "yolov8n.pt",
+    "epochs": 2,
+    "imgsz": 320,
+    "batch": 8,
+    "fraction": 0.1,
+    "device": "cpu",
+    "weights": "C:/Users/a-boo/Downloads/AI E/yolo-hard-hat-detection/runs/detect/runs/detect/hard_hat_yolov8n_smoke/weights/best.pt"
+  },
+  "val": {
+    "mAP50": 0.3175717346023167,
+    "mAP50-95": 0.1750664803223514,
+    "precision": 0.6679276671735231,
+    "recall": 0.39087471889055464,
+    "per_class": {
+      "head": {
+        "precision": 0.22522705139176605,
+        "recall": 0.6556521739130434,
+        "mAP50": 0.2923947763612746,
+        "mAP50-95": 0.1539407934125269
+      },
+      "helmet": {
+        "precision": 0.7785559501288033,
+        "recall": 0.5169719827586207,
+        "mAP50": 0.6601024464140853,
+        "mAP50-95": 0.371183588061278
+      },
+      "person": {
+        "precision": 1.0,
+        "recall": 0.0,
+        "mAP50": 0.00021798103159017398,
+        "mAP50-95": 7.505949324931909e-05
+      }
+    }
+  },
+  "test": {
+    "mAP50": 0.31139257338976306,
+    "mAP50-95": 0.1691986875575985,
+    "precision": 0.6896060974470538,
+    "recall": 0.37501882246649604,
+    "per_class": {
+      "head": {
+        "precision": 0.23530569578684982,
+        "recall": 0.6206896551724138,
+        "mAP50": 0.24836158320299326,
+        "mAP50-95": 0.12776310551389153
+      },
+      "helmet": {
+        "precision": 0.8335125965543118,
+        "recall": 0.5043668122270742,
+        "mAP50": 0.670504524538527,
+        "mAP50-95": 0.3744731915919467
+      },
+      "person": {
+        "precision": 1.0,
+        "recall": 0.0,
+        "mAP50": 0.015311612427768946,
+        "mAP50-95": 0.005359765566957262
+      }
+    }
+  },
+  "sample_predictions": [
+    "predictions/pred_hard_hat_workers843.png",
+    "predictions/pred_hard_hat_workers3688.png",
+    "predictions/pred_hard_hat_workers4813.png",
+    "predictions/pred_hard_hat_workers3877.png",
+    "predictions/pred_hard_hat_workers3546.png",
+    "predictions/pred_hard_hat_workers3270.png",
+    "predictions/pred_hard_hat_workers1370.png",
+    "predictions/pred_hard_hat_workers666.png",
+    "predictions/pred_hard_hat_workers4352.png",
+    "predictions/pred_hard_hat_workers3727.png",
+    "predictions/pred_hard_hat_workers3683.png",
+    "predictions/pred_hard_hat_workers3317.png"
+  ]
+}

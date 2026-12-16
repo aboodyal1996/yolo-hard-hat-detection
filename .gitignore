@@ -1,0 +1,48 @@
+# Raw & prepared dataset files (large binaries — regenerate with prepare_dataset.py)
+archive.zip
+images/
+annotations/
+dataset/
+*.cache
+
+# Ultralytics training runs & base pretrained checkpoints
+runs/
+yolov8*.pt
+yolo11*.pt
+yolo*.pt
+# Note: trained weights in weights/best.pt are kept tracked (~6.5 MB).
+# Uncomment the line below if you prefer to store larger weights via Git LFS:
+# weights/*.pt
+
+# Virtual environments
+.venv/
+.venv-1/
+venv/
+env/
+ENV/
+.conda/
+
+# Python caches & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+
+# Jupyter & Gradio temporary files
+.ipynb_checkpoints/
+flagged/
+gradio_cached_examples/
+
+# Environment variables & secrets
+.env
+kaggle.json
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

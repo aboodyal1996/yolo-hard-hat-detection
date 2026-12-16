@@ -1,0 +1,9 @@
+path: ./dataset
+train: train/images
+val: val/images
+test: test/images
+nc: 3
+names:
+  0: head
+  1: helmet
+  2: person
