@@ -1,6 +1,6 @@
 # Evaluation Results
 
-- **Weights:** `C:/Users/a-boo/Downloads/AI E/yolo-hard-hat-detection/runs/detect/runs/detect/hard_hat_yolov8n_smoke/weights/best.pt`
+- **Weights:** `weights/best.pt`
 - **Model:** `yolov8n.pt` | **Epochs:** `2` | **Image Size:** `320` | **Device:** `cpu`
 
 ## Overall Metrics

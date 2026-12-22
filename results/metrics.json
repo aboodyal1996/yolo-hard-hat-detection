@@ -6,7 +6,7 @@
     "batch": 8,
     "fraction": 0.1,
     "device": "cpu",
-    "weights": "C:/Users/a-boo/Downloads/AI E/yolo-hard-hat-detection/runs/detect/runs/detect/hard_hat_yolov8n_smoke/weights/best.pt"
+    "weights": "weights/best.pt"
   },
   "val": {
     "mAP50": 0.3175717346023167,

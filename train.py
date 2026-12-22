@@ -15,26 +15,60 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
+import os
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Dict, List
 
 import torch
 import yaml
 from ultralytics import YOLO
 
+PROJECT_ROOT = Path(__file__).resolve().parent
+DEFAULT_MODEL = "yolov8s.pt"
+DEFAULT_EPOCHS = 30
+DEFAULT_IMGSZ = 640
+DEFAULT_BATCH = 16
+DEFAULT_FRACTION = 1.0
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Train YOLOv8 on the Hard Hat Detection dataset, evaluate best.pt, and save sample predictions."
     )
-    parser.add_argument("--model", type=str, default="yolov8s.pt", help="Pretrained YOLO model checkpoint (default: yolov8s.pt).")
+    parser.add_argument(
+        "--model",
+        type=str,
+        default=None,
+        help=f"Pretrained YOLO model checkpoint (default: {DEFAULT_MODEL} when training; inferred from checkpoint in --eval-only).",
+    )
     parser.add_argument("--data", type=Path, default=Path("data.yaml"), help="Path to data.yaml (default: data.yaml).")
-    parser.add_argument("--epochs", type=int, default=30, help="Number of training epochs (default: 30).")
-    parser.add_argument("--imgsz", type=int, default=640, help="Input image size (default: 640).")
-    parser.add_argument("--batch", type=int, default=16, help="Batch size (default: 16).")
-    parser.add_argument("--fraction", type=float, default=1.0, help="Fraction of training data to use (0.0-1.0, default: 1.0).")
+    parser.add_argument(
+        "--epochs",
+        type=int,
+        default=None,
+        help=f"Number of training epochs (default: {DEFAULT_EPOCHS} when training; inferred from checkpoint in --eval-only).",
+    )
+    parser.add_argument(
+        "--imgsz",
+        type=int,
+        default=None,
+        help=f"Input image size (default: {DEFAULT_IMGSZ} when training; inferred from checkpoint in --eval-only).",
+    )
+    parser.add_argument(
+        "--batch",
+        type=int,
+        default=None,
+        help=f"Batch size (default: {DEFAULT_BATCH} when training; inferred from checkpoint in --eval-only).",
+    )
+    parser.add_argument(
+        "--fraction",
+        type=float,
+        default=None,
+        help=f"Fraction of training data to use (0.0-1.0, default: {DEFAULT_FRACTION} when training; inferred from checkpoint in --eval-only).",
+    )
     parser.add_argument("--device", type=str, default=None, help="Training device (e.g. '0' or 'cpu'). Auto-detects by default.")
     parser.add_argument("--workers", type=int, default=None, help="Dataloader worker count (default: 0 on CPU, 2 on GPU).")
     parser.add_argument("--project", type=str, default=None, help="Ultralytics project output directory (default: Ultralytics runs/detect).")
@@ -51,6 +85,167 @@ def resolve_device(requested: str | None) -> str:
     if requested is not None:
         return requested
     return "0" if torch.cuda.is_available() else "cpu"
+
+
+def to_relative_posix(path_value: Path | str, base_dir: Path | None = None) -> str:
+    """Convert a path or model reference to a portable relative POSIX path (never absolute)."""
+    raw = str(path_value).strip()
+    if not raw:
+        return raw
+
+    is_win_abs = PureWindowsPath(raw).is_absolute() or (len(raw) >= 2 and raw[1] == ":" and raw[0].isalpha())
+    is_posix_abs = PurePosixPath(raw).is_absolute()
+    local_path = Path(raw)
+
+    # Foreign OS absolute path (e.g. '/content/yolov8s.pt' on Windows or 'C:\\...' on Linux)
+    if (is_win_abs or is_posix_abs) and not local_path.is_absolute():
+        return PurePosixPath(raw.replace("\\", "/")).name
+
+    roots: List[Path] = []
+    if base_dir is not None:
+        roots.append(base_dir.resolve())
+    cwd = Path.cwd().resolve()
+    if cwd not in roots:
+        roots.append(cwd)
+    if PROJECT_ROOT not in roots:
+        roots.append(PROJECT_ROOT)
+
+    if local_path.is_absolute():
+        resolved = local_path.resolve()
+        for root in roots:
+            try:
+                return resolved.relative_to(root).as_posix()
+            except ValueError:
+                continue
+        if resolved.exists():
+            try:
+                return Path(os.path.relpath(resolved, roots[0])).as_posix()
+            except ValueError:
+                return resolved.name
+        return resolved.name
+
+    resolved = (roots[0] / local_path).resolve()
+    for root in roots:
+        try:
+            return resolved.relative_to(root).as_posix()
+        except ValueError:
+            continue
+    return PurePosixPath(raw.replace("\\", "/")).as_posix()
+
+
+def resolve_eval_run_dir(weights_path: Path) -> Path | None:
+    """Locate the Ultralytics training run directory associated with a weights file, if present."""
+    resolved = weights_path.resolve()
+    if resolved.parent.name == "weights":
+        candidate = resolved.parent.parent
+        if any((candidate / name).is_file() for name in ("args.yaml", "results.csv", "results.png")):
+            return candidate
+    if any((resolved.parent / name).is_file() for name in ("args.yaml", "results.csv")):
+        return resolved.parent
+    return None
+
+
+def _coerce_imgsz(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    if isinstance(value, (list, tuple)) and value:
+        return _coerce_imgsz(value[0])
+    return None
+
+
+def _read_epochs_from_results_csv(run_dir: Path | None) -> int | None:
+    if run_dir is None:
+        return None
+    csv_path = run_dir / "results.csv"
+    if not csv_path.is_file():
+        return None
+    try:
+        with csv_path.open("r", encoding="utf-8", newline="") as f:
+            reader = csv.DictReader(f)
+            epochs_seen: List[int] = []
+            for row in reader:
+                cleaned = {k.strip(): (v.strip() if isinstance(v, str) else v) for k, v in row.items() if k}
+                if "epoch" in cleaned and cleaned["epoch"]:
+                    epochs_seen.append(int(float(cleaned["epoch"])))
+            if epochs_seen:
+                return max(epochs_seen)
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def extract_checkpoint_metadata(
+    model: YOLO,
+    run_dir: Path | None,
+) -> Dict[str, Any]:
+    """Extract training metadata (model, epochs, imgsz, batch, fraction) from a checkpoint and/or run dir."""
+    ckpt = getattr(model, "ckpt", None)
+    ckpt_dict = ckpt if isinstance(ckpt, dict) else {}
+    ckpt_args = ckpt_dict.get("train_args")
+    ckpt_train_args = ckpt_args if isinstance(ckpt_args, dict) else {}
+
+    run_args: Dict[str, Any] = {}
+    if run_dir is not None:
+        args_yaml_path = run_dir / "args.yaml"
+        if args_yaml_path.is_file():
+            try:
+                loaded = yaml.safe_load(args_yaml_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    run_args = loaded
+            except (OSError, yaml.YAMLError):
+                run_args = {}
+
+    def pick(key: str) -> Any:
+        val = ckpt_train_args.get(key)
+        if val is not None:
+            return val
+        return run_args.get(key)
+
+    raw_model = pick("model")
+    if raw_model is None:
+        raw_model = getattr(getattr(model, "model", None), "yaml_file", None)
+    model_ref = to_relative_posix(raw_model) if raw_model is not None else None
+
+    epochs = pick("epochs")
+    if epochs is not None:
+        epochs = int(epochs)
+    else:
+        train_results = ckpt_dict.get("train_results")
+        if isinstance(train_results, dict) and train_results.get("epoch"):
+            try:
+                epochs = int(max(train_results["epoch"]))
+            except (TypeError, ValueError):
+                epochs = None
+        if epochs is None:
+            ckpt_epoch = ckpt_dict.get("epoch")
+            if isinstance(ckpt_epoch, int) and ckpt_epoch >= 0:
+                epochs = ckpt_epoch + 1
+        if epochs is None:
+            epochs = _read_epochs_from_results_csv(run_dir)
+
+    imgsz = _coerce_imgsz(pick("imgsz"))
+    if imgsz is None:
+        overrides = getattr(model, "overrides", None)
+        if isinstance(overrides, dict):
+            imgsz = _coerce_imgsz(overrides.get("imgsz"))
+
+    batch = pick("batch")
+    if isinstance(batch, (int, float)) and not isinstance(batch, bool):
+        batch = int(batch)
+
+    fraction = pick("fraction")
+    if isinstance(fraction, (int, float)) and not isinstance(fraction, bool):
+        fraction = float(fraction)
+
+    return {
+        "model": model_ref,
+        "epochs": epochs,
+        "imgsz": imgsz,
+        "batch": batch,
+        "fraction": fraction,
+    }
 
 
 def extract_metrics(val_results: Any, class_names: Dict[int, str]) -> Dict[str, Any]:
@@ -107,19 +302,60 @@ def select_sample_test_images(data_yaml: Path, num_samples: int) -> List[Path]:
     return [item[2] for item in scored[:num_samples]]
 
 
+def _fmt_meta(value: Any, fallback: str = "unknown") -> str:
+    return fallback if value is None else str(value)
+
+
+def build_train_config(
+    args: argparse.Namespace,
+    best_weights: Path,
+    device: str,
+    eval_imgsz: int,
+    checkpoint_meta: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    """Assemble exportable config metadata using relative paths and accurate run/checkpoint info."""
+    if args.eval_only:
+        meta = checkpoint_meta or {}
+        model_val = args.model if args.model is not None else meta.get("model")
+        epochs_val = args.epochs if args.epochs is not None else meta.get("epochs")
+        batch_val = args.batch if args.batch is not None else meta.get("batch")
+        fraction_val = args.fraction if args.fraction is not None else meta.get("fraction")
+    else:
+        model_val = args.model if args.model is not None else DEFAULT_MODEL
+        epochs_val = args.epochs if args.epochs is not None else DEFAULT_EPOCHS
+        batch_val = args.batch if args.batch is not None else DEFAULT_BATCH
+        fraction_val = args.fraction if args.fraction is not None else DEFAULT_FRACTION
+
+    return {
+        "model": to_relative_posix(model_val) if model_val is not None else None,
+        "epochs": epochs_val,
+        "imgsz": eval_imgsz,
+        "batch": batch_val,
+        "fraction": fraction_val,
+        "device": device,
+        "weights": to_relative_posix(best_weights),
+    }
+
+
 def write_metrics_markdown(
     results_dir: Path,
-    weights_path: Path,
+    weights_path: Path | str,
     val_metrics: Dict[str, Any],
     test_metrics: Dict[str, Any],
     train_config: Dict[str, Any],
 ) -> None:
     """Write a clean Markdown evaluation report inside results/."""
+    rel_weights = to_relative_posix(train_config.get("weights") or weights_path)
     lines = [
         "# Evaluation Results",
         "",
-        f"- **Weights:** `{weights_path.as_posix()}`",
-        f"- **Model:** `{train_config.get('model')}` | **Epochs:** `{train_config.get('epochs')}` | **Image Size:** `{train_config.get('imgsz')}` | **Device:** `{train_config.get('device')}`",
+        f"- **Weights:** `{rel_weights}`",
+        (
+            f"- **Model:** `{_fmt_meta(train_config.get('model'))}` | "
+            f"**Epochs:** `{_fmt_meta(train_config.get('epochs'))}` | "
+            f"**Image Size:** `{_fmt_meta(train_config.get('imgsz'))}` | "
+            f"**Device:** `{_fmt_meta(train_config.get('device'))}`"
+        ),
         "",
         "## Overall Metrics",
         "",
@@ -153,19 +389,24 @@ def main() -> None:
         if args.weights is None or not args.weights.exists():
             raise FileNotFoundError(f"Weights not found: {args.weights}")
         best_weights = args.weights
-        run_dir = best_weights.parent.parent
+        run_dir = resolve_eval_run_dir(best_weights)
     else:
+        train_model = args.model if args.model is not None else DEFAULT_MODEL
+        train_epochs = args.epochs if args.epochs is not None else DEFAULT_EPOCHS
+        train_imgsz = args.imgsz if args.imgsz is not None else DEFAULT_IMGSZ
+        train_batch = args.batch if args.batch is not None else DEFAULT_BATCH
+        train_fraction = args.fraction if args.fraction is not None else DEFAULT_FRACTION
         print(
-            f"Starting training: model={args.model}, data={args.data}, "
-            f"epochs={args.epochs}, imgsz={args.imgsz}, batch={args.batch}, fraction={args.fraction}"
+            f"Starting training: model={train_model}, data={args.data}, "
+            f"epochs={train_epochs}, imgsz={train_imgsz}, batch={train_batch}, fraction={train_fraction}"
         )
-        model = YOLO(args.model)
+        model = YOLO(train_model)
         train_results = model.train(
             data=str(args.data),
-            epochs=args.epochs,
-            imgsz=args.imgsz,
-            batch=args.batch,
-            fraction=args.fraction,
+            epochs=train_epochs,
+            imgsz=train_imgsz,
+            batch=train_batch,
+            fraction=train_fraction,
             device=device,
             workers=workers,
             project=args.project,
@@ -178,8 +419,15 @@ def main() -> None:
         if not best_weights.exists():
             best_weights = run_dir / "weights" / "last.pt"
 
-    print(f"\nEvaluating best weights: {best_weights}")
+    print(f"\nEvaluating best weights: {to_relative_posix(best_weights)}")
     best_model = YOLO(str(best_weights))
+
+    checkpoint_meta: Dict[str, Any] | None = None
+    if args.eval_only:
+        checkpoint_meta = extract_checkpoint_metadata(best_model, run_dir)
+        eval_imgsz = args.imgsz if args.imgsz is not None else (checkpoint_meta.get("imgsz") or DEFAULT_IMGSZ)
+    else:
+        eval_imgsz = args.imgsz if args.imgsz is not None else DEFAULT_IMGSZ
 
     cfg = yaml.safe_load(args.data.read_text(encoding="utf-8"))
     raw_names = cfg.get("names", {})
@@ -189,8 +437,8 @@ def main() -> None:
         else {i: str(v) for i, v in enumerate(raw_names)}
     )
 
-    val_res = best_model.val(data=str(args.data), split="val", imgsz=args.imgsz, device=device, workers=workers)
-    test_res = best_model.val(data=str(args.data), split="test", imgsz=args.imgsz, device=device, workers=workers)
+    val_res = best_model.val(data=str(args.data), split="val", imgsz=eval_imgsz, device=device, workers=workers)
+    test_res = best_model.val(data=str(args.data), split="test", imgsz=eval_imgsz, device=device, workers=workers)
 
     val_metrics = extract_metrics(val_res, class_names)
     test_metrics = extract_metrics(test_res, class_names)
@@ -206,15 +454,16 @@ def main() -> None:
     if run_dir is not None and run_dir.exists():
         for plot_name in ("results.png", "confusion_matrix.png", "confusion_matrix_normalized.png", "PR_curve.png"):
             src_plot = run_dir / plot_name
-            if src_plot.exists():
-                shutil.copy2(src_plot, args.results_dir / plot_name)
+            dst_plot = args.results_dir / plot_name
+            if src_plot.exists() and src_plot.resolve() != dst_plot.resolve():
+                shutil.copy2(src_plot, dst_plot)
 
     # Save sample predictions with bounding boxes directly into results/predictions/
     sample_images = select_sample_test_images(args.data, args.num_samples)
-    print(f"\nGenerating {len(sample_images)} sample predictions in {pred_dir.as_posix()}...")
+    print(f"\nGenerating {len(sample_images)} sample predictions in {to_relative_posix(pred_dir)}...")
     pred_results = best_model.predict(
         source=[str(p) for p in sample_images],
-        imgsz=args.imgsz,
+        imgsz=eval_imgsz,
         conf=args.conf,
         device=device,
         verbose=False,
@@ -223,15 +472,13 @@ def main() -> None:
         out_path = pred_dir / f"pred_{img_path.name}"
         res.save(filename=str(out_path))
 
-    train_config = {
-        "model": args.model,
-        "epochs": args.epochs,
-        "imgsz": args.imgsz,
-        "batch": args.batch,
-        "fraction": args.fraction,
-        "device": device,
-        "weights": best_weights.as_posix(),
-    }
+    train_config = build_train_config(
+        args=args,
+        best_weights=best_weights,
+        device=device,
+        eval_imgsz=eval_imgsz,
+        checkpoint_meta=checkpoint_meta,
+    )
 
     summary_payload = {
         "config": train_config,
@@ -250,7 +497,7 @@ def main() -> None:
             f"  {label:<10} | mAP50: {m['mAP50']:.4f} | mAP50-95: {m['mAP50-95']:.4f} "
             f"| Precision: {m['precision']:.4f} | Recall: {m['recall']:.4f}"
         )
-    print(f"\nSaved metrics and {len(sample_images)} annotated predictions to: {args.results_dir.as_posix()}/")
+    print(f"\nSaved metrics and {len(sample_images)} annotated predictions to: {to_relative_posix(args.results_dir)}/")
 
 
 if __name__ == "__main__":

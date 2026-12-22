@@ -14,17 +14,78 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
+import math
 import os
 import tempfile
 from collections import Counter
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 import cv2
 import gradio as gr
 import numpy as np
 import torch
 from ultralytics import YOLO
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+DEFAULT_CALIBRATION_PATH = Path("results/threshold_calibration.json")
+CALIBRATION_CONF_KEY = "calibrated_conf"
+CONF_MIN: float = 0.05
+CONF_MAX: float = 0.95
+CONF_STEP: float = 0.01
+FALLBACK_DEFAULT_CONF: float = 0.25
+
+
+def _parse_valid_conf(value: Any) -> float | None:
+    """Return a validated float strictly > 0 and within [CONF_MIN, CONF_MAX], else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    conf = float(value)
+    if not math.isfinite(conf) or conf <= 0.0 or not (CONF_MIN <= conf <= CONF_MAX):
+        return None
+    return conf
+
+
+def resolve_default_conf(
+    cli_conf: float | None = None,
+    calibration_path: Path = DEFAULT_CALIBRATION_PATH,
+    fallback: float = FALLBACK_DEFAULT_CONF,
+) -> float:
+    """Resolve and validate the default confidence threshold from CLI or calibration JSON."""
+    safe_fallback = _parse_valid_conf(fallback)
+    if safe_fallback is None:
+        safe_fallback = FALLBACK_DEFAULT_CONF
+
+    if cli_conf is not None:
+        valid_cli = _parse_valid_conf(cli_conf)
+        if valid_cli is not None:
+            return valid_cli
+        print(
+            f"Warning: --conf={cli_conf!r} is outside [{CONF_MIN}, {CONF_MAX}] or invalid; "
+            f"falling back to {safe_fallback:.2f}."
+        )
+        return safe_fallback
+
+    candidates = [calibration_path]
+    if not calibration_path.is_absolute():
+        project_candidate = PROJECT_ROOT / calibration_path
+        if project_candidate not in candidates:
+            candidates.append(project_candidate)
+
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(payload, dict):
+            valid_cal = _parse_valid_conf(payload.get(CALIBRATION_CONF_KEY))
+            if valid_cal is not None:
+                return valid_cal
+
+    return safe_fallback
 
 # Semantic BGR colors for OpenCV drawing (high contrast for safety monitoring)
 CLASS_COLORS_BGR: Dict[str, Tuple[int, int, int]] = {
@@ -165,8 +226,15 @@ def format_safety_summary(counts: Counter) -> str:
     ])
 
 
-def build_demo(model: YOLO, weights_path: Path, device: str, imgsz: int) -> gr.Blocks:
+def build_demo(
+    model: YOLO,
+    weights_path: Path,
+    device: str,
+    imgsz: int,
+    default_conf: float = FALLBACK_DEFAULT_CONF,
+) -> gr.Blocks:
     """Create the multi-tab Gradio Blocks interface."""
+    default_conf = _parse_valid_conf(default_conf) or FALLBACK_DEFAULT_CONF
 
     def detect_image(image_rgb: np.ndarray | None, conf: float, iou: float):
         if image_rgb is None:
@@ -277,7 +345,7 @@ def build_demo(model: YOLO, weights_path: Path, device: str, imgsz: int) -> gr.B
         for sample_name in ("hard_hat_workers843.png", "hard_hat_workers3688.png", "hard_hat_workers4813.png"):
             sample_path = test_img_dir / sample_name
             if sample_path.is_file():
-                example_images.append([str(sample_path), 0.25, 0.45])
+                example_images.append([str(sample_path), default_conf, 0.45])
 
     with gr.Blocks(title="Hard Hat (PPE) Detection — YOLOv8") as demo:
         gr.Markdown(
@@ -286,7 +354,7 @@ def build_demo(model: YOLO, weights_path: Path, device: str, imgsz: int) -> gr.B
             Detect workers wearing hard hats (**green: `helmet`**) vs. workers without hard hats (**red: `head`**)
             across images, videos, and live webcam feeds.
 
-            **Loaded weights:** `{weights_path.as_posix()}` | **Device:** `{device.upper()}` | **Inference size:** `{imgsz}px`
+            **Loaded weights:** `{weights_path.as_posix()}` | **Device:** `{device.upper()}` | **Inference size:** `{imgsz}px` | **Default conf:** `{default_conf:.2f}`
             """
         )
 
@@ -298,7 +366,13 @@ def build_demo(model: YOLO, weights_path: Path, device: str, imgsz: int) -> gr.B
                         sources=["upload", "webcam", "clipboard"],
                         label="Input Image",
                     )
-                    img_conf = gr.Slider(0.05, 0.95, value=0.25, step=0.05, label="Confidence Threshold")
+                    img_conf = gr.Slider(
+                        CONF_MIN,
+                        CONF_MAX,
+                        value=default_conf,
+                        step=CONF_STEP,
+                        label="Confidence Threshold",
+                    )
                     img_iou = gr.Slider(0.10, 0.95, value=0.45, step=0.05, label="IoU Threshold (NMS)")
                     img_btn = gr.Button("Detect Hard Hats", variant="primary")
                 with gr.Column(scale=1):
@@ -328,7 +402,13 @@ def build_demo(model: YOLO, weights_path: Path, device: str, imgsz: int) -> gr.B
             with gr.Row():
                 with gr.Column(scale=1):
                     vid_input = gr.Video(label="Upload Video")
-                    vid_conf = gr.Slider(0.05, 0.95, value=0.25, step=0.05, label="Confidence Threshold")
+                    vid_conf = gr.Slider(
+                        CONF_MIN,
+                        CONF_MAX,
+                        value=default_conf,
+                        step=CONF_STEP,
+                        label="Confidence Threshold",
+                    )
                     vid_iou = gr.Slider(0.10, 0.95, value=0.45, step=0.05, label="IoU Threshold (NMS)")
                     vid_stride = gr.Slider(1, 10, value=2, step=1, label="Frame Stride (process every Nth frame)")
                     vid_btn = gr.Button("Analyze Video", variant="primary")
@@ -351,7 +431,13 @@ def build_demo(model: YOLO, weights_path: Path, device: str, imgsz: int) -> gr.B
                         type="numpy",
                         label="Webcam Input",
                     )
-                    cam_conf = gr.Slider(0.05, 0.95, value=0.25, step=0.05, label="Confidence Threshold")
+                    cam_conf = gr.Slider(
+                        CONF_MIN,
+                        CONF_MAX,
+                        value=default_conf,
+                        step=CONF_STEP,
+                        label="Confidence Threshold",
+                    )
                     cam_iou = gr.Slider(0.10, 0.95, value=0.45, step=0.05, label="IoU Threshold (NMS)")
                 with gr.Column(scale=1):
                     cam_output = gr.Image(type="numpy", label="Live Safety Detection")
@@ -370,6 +456,18 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Launch the Gradio Hard Hat Detection app.")
     parser.add_argument("--weights", type=str, default=None, help="Path to trained best.pt weights.")
     parser.add_argument("--imgsz", type=int, default=640, help="Inference image size (default: 640).")
+    parser.add_argument(
+        "--conf",
+        type=float,
+        default=None,
+        help="Default confidence threshold (defaults to calibrated threshold from results/threshold_calibration.json).",
+    )
+    parser.add_argument(
+        "--calibration",
+        type=Path,
+        default=DEFAULT_CALIBRATION_PATH,
+        help=f"Path to threshold calibration JSON (default: {DEFAULT_CALIBRATION_PATH.as_posix()}).",
+    )
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Server host (default: 127.0.0.1).")
     parser.add_argument("--port", type=int, default=None, help="Server port (default: auto-select starting at 7860).")
     parser.add_argument("--share", action="store_true", help="Create a public Gradio share link.")
@@ -380,10 +478,21 @@ def main() -> None:
     args = parse_args()
     weights_path = discover_weights(args.weights)
     device = "0" if torch.cuda.is_available() else "cpu"
-    print(f"Loading YOLOv8 weights from: {weights_path} (device={device})")
+    default_conf = resolve_default_conf(
+        cli_conf=args.conf,
+        calibration_path=args.calibration,
+        fallback=FALLBACK_DEFAULT_CONF,
+    )
+    print(f"Loading YOLOv8 weights from: {weights_path} (device={device}, default_conf={default_conf:.2f})")
 
     model = YOLO(str(weights_path))
-    demo = build_demo(model=model, weights_path=weights_path, device=device, imgsz=args.imgsz)
+    demo = build_demo(
+        model=model,
+        weights_path=weights_path,
+        device=device,
+        imgsz=args.imgsz,
+        default_conf=default_conf,
+    )
     demo.launch(
         server_name=args.host,
         server_port=args.port,

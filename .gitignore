@@ -5,14 +5,12 @@ annotations/
 dataset/
 *.cache
 
-# Ultralytics training runs & base pretrained checkpoints
+# Ultralytics training runs & model weights (distribute trained weights via GitHub Releases)
 runs/
-yolov8*.pt
-yolo11*.pt
-yolo*.pt
-# Note: trained weights in weights/best.pt are kept tracked (~6.5 MB).
-# Uncomment the line below if you prefer to store larger weights via Git LFS:
-# weights/*.pt
+*.pt
+weights/*.pt
+results/*.pt
+hard_hat_*_results.zip
 
 # Virtual environments
 .venv/

@@ -27,14 +27,16 @@ yolo-hard-hat-detection/
 ├── prepare_dataset.py        # Pascal VOC XML -> YOLO converter & 70/20/10 splitter
 ├── data.yaml                 # Ultralytics dataset configuration (relative paths)
 ├── train.py                  # Training, val/test evaluation & results/ export CLI
+├── tune_threshold.py         # Validation confidence calibration (head recall >= 0.95)
 ├── train_colab_gpu.ipynb     # Ready-to-run Colab/Kaggle GPU notebook (YOLOv8s, 30 epochs)
 ├── app.py                    # Gradio web app (Image, Video & Live Webcam detection)
 ├── requirements.txt          # Python dependencies
 ├── weights/
-│   └── best.pt               # Trained YOLOv8 weights
+│   └── best.pt               # Trained YOLOv8 weights (gitignored — download from GitHub Releases)
 └── results/
     ├── metrics.json          # Structured validation & test metrics
     ├── metrics_summary.md    # Markdown metrics summary
+    ├── threshold_calibration.json # Calibrated default confidence threshold
     ├── results.png           # Training & validation loss/metric curves
     ├── confusion_matrix.png  # Raw confusion matrix
     ├── confusion_matrix_normalized.png
@@ -57,6 +59,28 @@ python -m venv .venv
 
 pip install -r requirements.txt
 ```
+
+### Download Pretrained Weights (`best.pt`) from GitHub Releases
+
+Trained `.pt` checkpoints are excluded from Git history (`.gitignore`) and distributed via **GitHub Releases** to keep the repository lightweight.
+
+1. Open the repository's **Releases** page (`https://github.com/<owner>/<repo>/releases`) and download the `best.pt` asset from the latest release.
+2. Save it to `weights/best.pt`:
+
+```bash
+mkdir -p weights
+# Option A: GitHub CLI
+gh release download --pattern "best.pt" --dir weights
+
+# Option B: Direct download (replace <owner>, <repo>, and <tag>)
+curl -L -o weights/best.pt https://github.com/<owner>/<repo>/releases/download/<tag>/best.pt
+```
+
+> **Windows PowerShell:**
+> ```powershell
+> New-Item -ItemType Directory -Force -Path weights | Out-Null
+> Invoke-WebRequest -Uri "https://github.com/<owner>/<repo>/releases/download/<tag>/best.pt" -OutFile "weights/best.pt"
+> ```
 
 ---
 
@@ -127,34 +151,60 @@ On CPU-only machines, `train.py` supports lightweight overrides for fast pipelin
 python train.py --model yolov8n.pt --epochs 2 --imgsz 320 --batch 8 --fraction 0.1 --name hard_hat_yolov8n_smoke
 ```
 
-Once GPU-trained weights (`best.pt`) are downloaded, place them at `weights/best.pt` and refresh all local evaluation metrics and visual outputs with:
+Once GPU-trained weights (`best.pt`) are downloaded from GitHub Releases (or Colab/Kaggle), place them at `weights/best.pt`, refresh all local evaluation metrics/visuals, and recalibrate the `head` recall confidence threshold:
 
 ```bash
 python train.py --eval-only --weights weights/best.pt --imgsz 640
+python tune_threshold.py --weights weights/best.pt --min-recall 0.95 --imgsz 640
 ```
 
 ---
 
 ## 4. Evaluation Metrics
 
-The metrics below are from the verified baseline run (`yolov8n.pt`, `epochs=2`, `imgsz=320`, `fraction=0.1` on CPU — see [`results/metrics.json`](results/metrics.json) and [`results/metrics_summary.md`](results/metrics_summary.md)):
+### Full GPU Run — YOLOv8s (30 Epochs, `imgsz=640`)
 
-### Overall Metrics
+> **Status:** Ready to populate after downloading the final 30-epoch `yolov8s.pt` release checkpoint and running `python train.py --eval-only --weights weights/best.pt --imgsz 640` + `python tune_threshold.py --weights weights/best.pt --min-recall 0.95 --imgsz 640`.
+
+#### Overall Metrics (YOLOv8s, 30 Epochs, `640px`)
+
+| Split | Images | mAP50 | mAP50-95 | Precision | Recall |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **Validation** | 1,000 | `<TBD>` | `<TBD>` | `<TBD>` | `<TBD>` |
+| **Test** | 500 | `<TBD>` | `<TBD>` | `<TBD>` | `<TBD>` |
+
+#### Per-Class Test Metrics (YOLOv8s, 30 Epochs, `640px`)
+
+| Class | Instances | mAP50 | mAP50-95 | Precision | Recall |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `head` (no hard hat) | 580 | `<TBD>` | `<TBD>` | `<TBD>` | `<TBD>` |
+| `helmet` (hard hat) | 1,832 | `<TBD>` | `<TBD>` | `<TBD>` | `<TBD>` |
+| `person` | 59 | `<TBD>` | `<TBD>` | `<TBD>` | `<TBD>` |
+
+#### Safety Threshold Calibration (`dataset/val`, target `head` recall >= 0.95)
+
+| Target Class | Min Recall Target | Calibrated Confidence (`conf`) | Val Recall @ `conf` | Val Precision @ `conf` |
+| :--- | ---: | ---: | ---: | ---: |
+| `head` | `0.95` | `<TBD>` | `<TBD>` | `<TBD>` |
+
+---
+
+### Baseline CPU Verification Run — YOLOv8n (2 Epochs, `imgsz=320`, `fraction=0.1`)
+
+The currently checked-in baseline metrics in [`results/metrics.json`](results/metrics.json) and [`results/metrics_summary.md`](results/metrics_summary.md) come from the lightweight CPU pipeline verification run (`yolov8n.pt`, `epochs=2`, `imgsz=320`, `fraction=0.1`):
 
 | Split | Images | mAP50 | mAP50-95 | Precision | Recall |
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | **Validation** | 1,000 | **0.3176** | **0.1751** | **0.6679** | **0.3909** |
 | **Test** | 500 | **0.3114** | **0.1692** | **0.6896** | **0.3750** |
 
-### Per-Class Test Metrics
-
-| Class | Instances | mAP50 | mAP50-95 | Precision | Recall |
+| Class (Test Split) | Instances | mAP50 | mAP50-95 | Precision | Recall |
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | `head` (no hard hat) | 580 | 0.2484 | 0.1278 | 0.2353 | 0.6207 |
 | `helmet` (hard hat) | 1,832 | 0.6705 | 0.3745 | 0.8335 | 0.5044 |
 | `person` | 59 | 0.0153 | 0.0054 | 1.0000 | 0.0000 |
 
-> **Note:** Even after 2 epochs on 10% of the training split (`350` images at `320px`), the detector reaches `0.6705` mAP50 on `helmet`. Running the full 30-epoch `yolov8s.pt` training at `640px` on 100% of the dataset via [`train_colab_gpu.ipynb`](train_colab_gpu.ipynb) dramatically improves recall across all three classes, especially the underrepresented `person` class.
+> **Note:** Even after 2 epochs on 10% of the training split (`350` images at `320px`), the smoke-test detector reaches `0.6705` mAP50 on `helmet`. Replace the `<TBD>` tables above once the full 30-epoch `yolov8s.pt` checkpoint from [`train_colab_gpu.ipynb`](train_colab_gpu.ipynb) is evaluated locally.
 
 ### Training Curves & Confusion Matrix
 
@@ -184,7 +234,7 @@ Annotated predictions generated on unseen images from `dataset/test/images` (ful
 python app.py
 ```
 
-By default, `app.py` automatically loads `weights/best.pt` and starts on `http://127.0.0.1:7860` with three tabs:
+By default, `app.py` automatically loads `weights/best.pt` (downloaded from GitHub Releases or trained locally), initializes the confidence sliders from [`results/threshold_calibration.json`](results/threshold_calibration.json) (remaining adjustable in the UI or via `--conf`), and starts on `http://127.0.0.1:7860` with three tabs:
 1. **Image Detection** — Upload an image, paste from clipboard, or capture a webcam snapshot; displays color-coded bounding boxes (`helmet` in green, `head` in red), confidence scores, and a PPE compliance table.
 2. **Video Detection** — Upload `.mp4` / `.avi` / `.mov` footage for frame-by-frame detection with an on-frame compliance HUD and aggregate safety summary.
 3. **Live Webcam** — Real-time hard hat detection directly from your browser webcam.
