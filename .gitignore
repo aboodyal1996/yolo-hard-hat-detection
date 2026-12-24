@@ -1,5 +1,6 @@
 # Raw & prepared dataset files (large binaries — regenerate with prepare_dataset.py)
 archive.zip
+*.zip
 images/
 annotations/
 dataset/
@@ -8,9 +9,10 @@ dataset/
 # Ultralytics training runs & model weights (distribute trained weights via GitHub Releases)
 runs/
 *.pt
-weights/*.pt
+weights/
+*.pth
+*.onnx
 results/*.pt
-hard_hat_*_results.zip
 
 # Virtual environments
 .venv/
@@ -22,6 +24,7 @@ ENV/
 
 # Python caches & build artifacts
 __pycache__/
+*.pyc
 *.py[cod]
 *$py.class
 *.egg-info/
@@ -34,6 +37,7 @@ build/
 .ipynb_checkpoints/
 flagged/
 gradio_cached_examples/
+.gradio/
 
 # Environment variables & secrets
 .env
