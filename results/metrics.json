@@ -1,77 +1,54 @@
 {
-  "config": {
-    "model": "yolov8n.pt",
-    "epochs": 2,
-    "imgsz": 320,
-    "batch": 8,
-    "fraction": 0.1,
-    "device": "cpu",
-    "weights": "weights/best.pt"
-  },
   "val": {
-    "mAP50": 0.3175717346023167,
-    "mAP50-95": 0.1750664803223514,
-    "precision": 0.6679276671735231,
-    "recall": 0.39087471889055464,
+    "mAP50": 0.6408497141832389,
+    "mAP50-95": 0.4243696767244,
+    "precision": 0.9540710254486465,
+    "recall": 0.6025043090803334,
     "per_class": {
       "head": {
-        "precision": 0.22522705139176605,
-        "recall": 0.6556521739130434,
-        "mAP50": 0.2923947763612746,
-        "mAP50-95": 0.1539407934125269
+        "precision": 0.9167651934544542,
+        "recall": 0.9017391304347826,
+        "mAP50": 0.9414917040941438,
+        "mAP50-95": 0.6274344836271325
       },
       "helmet": {
-        "precision": 0.7785559501288033,
-        "recall": 0.5169719827586207,
-        "mAP50": 0.6601024464140853,
-        "mAP50-95": 0.371183588061278
+        "precision": 0.9454478828914853,
+        "recall": 0.9057737968062175,
+        "mAP50": 0.9535521384668395,
+        "mAP50-95": 0.6335647211003587
       },
       "person": {
         "precision": 1.0,
         "recall": 0.0,
-        "mAP50": 0.00021798103159017398,
-        "mAP50-95": 7.505949324931909e-05
+        "mAP50": 0.027505299988733346,
+        "mAP50-95": 0.012109825445708756
       }
     }
   },
   "test": {
-    "mAP50": 0.31139257338976306,
-    "mAP50-95": 0.1691986875575985,
-    "precision": 0.6896060974470538,
-    "recall": 0.37501882246649604,
+    "mAP50": 0.6310470008134238,
+    "mAP50-95": 0.42463915700665694,
+    "precision": 0.9494636621051401,
+    "recall": 0.5878143351904833,
     "per_class": {
       "head": {
-        "precision": 0.23530569578684982,
-        "recall": 0.6206896551724138,
-        "mAP50": 0.24836158320299326,
-        "mAP50-95": 0.12776310551389153
+        "precision": 0.9025046295246275,
+        "recall": 0.8655172413793103,
+        "mAP50": 0.9157551692659834,
+        "mAP50-95": 0.6235121393294808
       },
       "helmet": {
-        "precision": 0.8335125965543118,
-        "recall": 0.5043668122270742,
-        "mAP50": 0.670504524538527,
-        "mAP50-95": 0.3744731915919467
+        "precision": 0.9458863567907928,
+        "recall": 0.8979257641921398,
+        "mAP50": 0.9531188814768682,
+        "mAP50-95": 0.6391481166420412
       },
       "person": {
         "precision": 1.0,
         "recall": 0.0,
-        "mAP50": 0.015311612427768946,
-        "mAP50-95": 0.005359765566957262
+        "mAP50": 0.024266951697419565,
+        "mAP50-95": 0.011257215048448852
       }
     }
-  },
-  "sample_predictions": [
-    "predictions/pred_hard_hat_workers843.png",
-    "predictions/pred_hard_hat_workers3688.png",
-    "predictions/pred_hard_hat_workers4813.png",
-    "predictions/pred_hard_hat_workers3877.png",
-    "predictions/pred_hard_hat_workers3546.png",
-    "predictions/pred_hard_hat_workers3270.png",
-    "predictions/pred_hard_hat_workers1370.png",
-    "predictions/pred_hard_hat_workers666.png",
-    "predictions/pred_hard_hat_workers4352.png",
-    "predictions/pred_hard_hat_workers3727.png",
-    "predictions/pred_hard_hat_workers3683.png",
-    "predictions/pred_hard_hat_workers3317.png"
-  ]
+  }
 }
